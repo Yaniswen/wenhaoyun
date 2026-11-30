@@ -335,7 +335,7 @@ function loosePackQty(q){
 }
 function pieces(q,spec,name){
  const a=valid(q),b=valid(spec),item=valid(name);
- const parseUnits=s=>{const m=s.match(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(cases?|cs|bags?|btls?|bottles?|箱|袋|瓶)(?![a-z])/i);return m?{number:Number(m[1]),unit:/^(bag|袋)/i.test(m[2])?'bag':/^(btl|bottle|瓶)/i.test(m[2])?'btl':'cs'}:null};
+ const parseUnits=s=>{const m=s.match(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(cases?|cs|bags?|btls?|bottles?|buckets?|箱|袋|瓶|桶)(?![a-z])/i);return m?{number:Number(m[1]),unit:/^(bag|袋)/i.test(m[2])?'bag':/^(btl|bottle|瓶)/i.test(m[2])?'btl':/^(bucket|桶)/i.test(m[2])?'bucket':'cs'}:null};
  let matched=parseUnits(a);
  if(!matched&&(!a||/(?:kg|lb|称重|缺货|weigh)/i.test(a)||/(?:称重|weigh)/i.test(b)||/\d\s*[*×xX+]\s*\d/.test(a)))matched=parseUnits(b);
  const list=readWeightList(a,b);
@@ -364,7 +364,7 @@ function pieces(q,spec,name){
  const casePacks=matched?.unit==='cs'?packsPerCase(item,b):'';
  const loose=(!matched||matched.unit!=='cs')?loosePackQty(a):'';
  const weightReview=!!(perCaseExpected&&count>1&&!weights.length&&!fixed&&!mismatch);
- let quantity=matched&&count>1?'1 '+matched.unit:(a||b||'1');
+ let quantity=matched&&(count>1||matched.unit==='bucket')?'1 '+matched.unit:(a||b||'1');
  if(casePacks)quantity='1 cs · '+casePacks;
  if(loose)quantity='共计 '+loose;
  return {count,unit:matched?.unit||null,quantity,overall:a||b,weights,mismatch,mismatchText,weightReview,fixedWeight:fixed,casePacks,loosePack:loose};
