@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#084d36"><title>JFT 安全库存预警</title>
+<style>
+:root{--green:#0a754c;--dark:#074a33;--bg:#f3f6f3;--border:#dce6dc;--text:#192c22;--muted:#60776a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+header{background:white;border-bottom:1px solid var(--border)}.top{max-width:1250px;margin:auto;padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:21px;margin:0;color:var(--dark)}h2{font-size:18px;margin:0 0 12px}.sub{color:var(--muted);font-size:13px}main{max-width:1250px;margin:auto;padding:16px}
+a{color:#075b40;text-decoration:none;font-weight:750}.top a{padding:9px 12px;border:1px solid var(--border);border-radius:11px}
+.layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:15px;align-items:start}
+.panel{background:white;border-radius:16px;border:1px solid var(--border);padding:17px}
+.left{position:sticky;top:12px;max-height:calc(100vh - 28px);overflow-y:auto}
+button{border:0;background:#e5eee7;color:#075338;font-weight:750;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+button.primary{background:var(--green);color:white}button:disabled{opacity:.5;cursor:wait}
+input{border:1px solid #cad8cb;background:#fff;color:var(--text);border-radius:10px;padding:10px;font:inherit;min-width:0}
+input[type=number]{width:100%}.small{font-size:12px}.hint{border-radius:11px;background:#f0f6f0;padding:11px 13px;line-height:1.55;font-size:13px}
+.warning{background:#fff2e6;color:#8a4700}.bad{color:#a43b20}.good{color:#167344}.grey{color:#68776e}
+.pills{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.pill{background:#edf4ed;padding:7px 9px;border-radius:25px;font-size:12px;font-weight:800}
+.warnpill{background:#ffede3;color:#a74723}
+.alertrow{border-bottom:1px solid var(--border);padding:12px 0}
+.alertrow strong{font-size:14px;overflow-wrap:anywhere;display:block}
+.alertrow .sub{margin:5px 0}
+.actions{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.row{display:grid;grid-template-columns:minmax(180px,1fr) 100px 85px 74px;gap:9px;align-items:center;border-bottom:1px solid #edf1ed;padding:10px 0}
+.row .name{font-weight:750;overflow-wrap:anywhere}
+.row .detail{font-size:12px;color:var(--muted);margin-top:4px}
+.listheading{font-size:12px;font-weight:800;color:#526b59;margin:11px 0}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:7px}.toolbar input{flex:1;min-width:160px}
+.loading{padding:18px;text-align:center;color:var(--muted)}
+.login{max-width:420px;margin:9vh auto}.login input{width:100%;margin:8px 0 12px}.login button{width:100%}
+.empty{padding:16px;text-align:center;color:var(--muted)}.status{font-size:12px;font-weight:800;margin-top:6px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#173d2b;color:white;padding:12px 17px;border-radius:11px;display:none;max-width:94vw;z-index:4}
+[hidden]{display:none!important}
+@media(max-width:850px){main{padding:10px}.layout{display:block}.left{position:static;max-height:none;margin-bottom:12px}.panel{padding:13px}.row{grid-template-columns:minmax(0,1fr) minmax(65px,.45fr) minmax(55px,.4fr);gap:6px}.row .name{grid-column:1/-1}.row button{padding:9px 5px}.top{padding:12px}}
+</style></head><body>
+<header><div class="top"><div><h1>JFT Food Distribution · 安全库存预警</h1><div class="sub">独立模块 · 不修改现有盘点记录、照片或联合出单表</div></div><a href="./">← 返回鲜货盘点</a></div></header>
+<main><div id="login" class="panel login" hidden><h2>仓库口令</h2><p class="sub">使用鲜货盘点系统的同一个口令</p><input type="password" id="pin" placeholder="输入仓库口令" autocomplete="off"><button class="primary" onclick="signIn()">进入安全库存模块</button></div>
+<div id="workspace" hidden><div class="layout"><aside class="panel left">
+<h2>⚠️ 盘点后待人工核实</h2><div class="sub" id="cycle"></div>
+<div class="pills" id="stats"></div><div id="warnings" class="loading">读取盘点数据中...</div>
+</aside><section class="panel"><h2>每件商品的安全库存设置</h2>
+<div class="hint">安全库存按商品独立保存；只有完成整轮盘点后，才会比较三组等级／批次的数量。不同单位不会混合计算；发现单位不一致时，标记为人工核实。这里的核实不等于自动采购。</div>
+<div class="pills"><span class="pill" id="setCount">已设置 0 项</span><span class="pill" id="itemCount">商品 0 项</span></div>
+<div class="toolbar"><input type="search" id="find" placeholder="搜索英文、中文、品牌、规格" oninput="renderRows()"><button onclick="refresh()" title="重新读取最新盘点数据">刷新盘点</button></div>
+<div class="listheading">商品名称 / 目前库存 ｜ 安全库存数量 ｜ 单位 ｜ 保存</div><div id="rows"></div>
+<div class="sub" style="padding-top:12px">未设置安全库存的商品不触发低库存提醒。清空安全库存数量再保存，即可取消该商品的阈值。</div>
+</section></div></div></main><div id="toast"></div>
+<script>
+'use strict';
+const ENDPOINT='https://oiytsycjzshksuoyjqxd.supabase.co/functions/v1/jft-fresh-safety';
+let state=null,pin=sessionStorage.getItem('jft_fresh_pin')||'',saving=false;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=x=>Number(x).toLocaleString('en-CA',{maximumFractionDigits:3});
+const key=x=>String(x||'').toUpperCase().trim().replace(/\s+/g,' ');
+function unit(u){
+ const s=key(u);if(!s||s.includes('/')||s.includes('＋')||s.includes('+'))return null;
+ if(['CS','CASE','CASES','CTN','CARTON','CARTONS','箱'].includes(s))return 'CS';
+ if(['BAG','BAGS','袋'].includes(s))return 'BAG';
+ if(['PACK','PACKS','PK','PKG','包'].includes(s))return 'PACK';
+ if(['PCS','PC','PIECE','PIECES','个'].includes(s))return 'PCS';
+ if(['LB','LBS','POUND','POUNDS'].includes(s))return 'LB';
+ if(['KG','KGS','KILOGRAM','KILOGRAMS'].includes(s))return 'KG';
+ if(['BTL','BOTTLE','BOTTLES'].includes(s))return 'BTL';
+ if(['BUNCH','BUNCHES'].includes(s))return 'BUNCH';
+ return s;
+}
+function toast(s){const d=$('toast');d.textContent=s;d.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>d.style.display='none',3700)}
+async function api(action,body){
+ const options={method:body?'POST':'GET',headers:{'X-JFT-Pin':pin}};
+ if(body){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
+ const r=await fetch(ENDPOINT+'?action='+encodeURIComponent(action),options);
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(data.error||'服务器返回错误 '+r.status);
+ return data;
+}
+function showLogin(){$('login').hidden=false;$('workspace').hidden=true}
+async function signIn(){pin=$('pin').value.trim();if(!pin)return toast('请输入仓库口令');await refresh(true)}
+async function refresh(loginAttempt=false){
+ try{
+  state=await api('state');
+  sessionStorage.setItem('jft_fresh_pin',pin);
+  $('login').hidden=true;$('workspace').hidden=false;
+  render();
+  if(!loginAttempt)toast('盘点数据已刷新');
+ }catch(e){if(loginAttempt||!state)showLogin();toast(e.message)}
+}
+function countFor(item,c,threshold){
+ if(!c)return {value:0,invalid:false};
+ if(c.zero)return {value:0,invalid:false};
+ const target=unit((threshold&&threshold.unit)||item.unit);
+ if(!target)return {value:0,invalid:true};
+ let total=0,invalid=false;
+ for(let k=1;k<=3;k++){
+  const q=Number(c['qty'+k]||0);
+  if(!Number.isFinite(q)||q<0){invalid=true;continue}
+  if(q===0)continue;
+  const u=unit(c['unit'+k]||item.unit);
+  if(!u||u!==target){invalid=true;continue}
+  total+=q;
+ }
+ return {value:total,invalid};
+}
+function inventory(){
+ if(!state)return [];
+ const cs=new Map(state.counts.map(c=>[Number(c.item_id),c]));
+ const levels=new Map(state.thresholds.map(l=>[Number(l.item_id),l]));
+ const checks=new Map(state.reviews.map(r=>[Number(r.item_id),r]));
+ return state.items.map(item=>{
+  const id=Number(item.id),c=cs.get(id),level=levels.get(id),review=checks.get(id);
+  const sum=countFor(item,c,level),low=!!level&&!sum.invalid&&sum.value<Number(level.min_qty);
+  const alert=!!level&&(low||sum.invalid);
+  const checked=!!review&&!!level&&!!c&&new Date(review.reviewed_at)>=new Date(c.updated_at||0)&&new Date(review.reviewed_at)>=new Date(level.updated_at||0);
+  return {item,c,level,sum,low,alert,checked};
+ });
+}
+function render(){
+ if(!state)return;
+ const rows=inventory(),alerts=state.complete?rows.filter(x=>x.alert):[],pending=alerts.filter(x=>!x.checked),checks=alerts.filter(x=>x.checked);
+ $('cycle').textContent=state.batch?'盘点日期 '+state.batch.count_date+' · '+state.batch.rep+' · '+state.counts.length+'/'+state.items.length+' 项':'还没有盘点记录';
+ $('setCount').textContent='已设置 '+state.thresholds.length+' 项';$('itemCount').textContent='商品 '+state.items.length+' 项';
+ $('stats').innerHTML='<span class="pill">完成 '+state.counts.length+'/'+state.items.length+'</span>'+
+  '<span class="pill warnpill">待核实 '+pending.length+'</span><span class="pill">已核实 '+checks.length+'</span>';
+ if(!state.batch||!state.complete){
+  $('warnings').innerHTML='<div class="hint warning">本轮盘点尚未全部完成，暂不生成缺货预警，防止将未盘商品误判为零库存。安全库存可以先在右边设置。</div>';
+ }else if(!state.thresholds.length){
+  $('warnings').innerHTML='<div class="empty">还没有设置安全库存。先在右边为常用商品设置最低数量。</div>';
+ }else if(!alerts.length){
+  $('warnings').innerHTML='<div class="hint">当前已设置阈值的商品没有低库存或单位异常提醒。</div>';
+ }else{
+  $('warnings').innerHTML=[...pending,...checks].map(x=>{
+    const {item,level,sum,checked,low}=x,id=Number(item.id);
+    return '<div class="alertrow"><strong>'+esc(item.name)+'</strong>'+
+     '<div class="sub">'+(sum.invalid?'⚠ 数量单位不一致，需人工换算':'库存 '+num(sum.value)+' '+esc(level.unit)+' / 安全 '+num(level.min_qty)+' '+esc(level.unit))+'</div>'+
+     '<div class="actions"><span class="status '+(checked?'good':'bad')+'">'+(checked?'✓ 已人工核实':low?'⚠ 低于安全库存 · 待核实':'⚠ 单位异常 · 待核实')+'</span>'+
+     '<button data-id="'+id+'" onclick="reviewItem('+id+','+!checked+')">'+(checked?'取消核实':'标记已核实')+'</button></div></div>';
+  }).join('');
+ }
+ renderRows();
+}
+function renderRows(){
+ if(!state)return;
+ const q=$('find').value.trim().toLowerCase();
+ const rows=inventory().filter(x=>(x.item.name+' '+x.item.pack+' '+x.item.unit).toLowerCase().includes(q));
+ $('rows').innerHTML=rows.map(x=>{
+  const it=x.item,id=Number(it.id),l=x.level;
+  const status=!state.complete?'本轮未完成':!l?'未设置':x.sum.invalid?'⚠ 单位待核实':x.low?'⚠ 低于安全库存':x.sum.value+' '+esc(l.unit)+' · 库存正常';
+  return '<div class="row" id="item-'+id+'">'+
+   '<div><div class="name">'+esc(it.name)+'</div><div class="detail">'+esc(it.pack||'')+' · '+esc(it.unit||'')+'</div><div class="status '+(x.low?'bad':x.sum.invalid?'bad':'grey')+'">'+status+'</div></div>'+
+   '<input id="qty-'+id+'" type="number" min="0" max="999999" step="0.001" inputmode="decimal" aria-label="'+esc(it.name)+' 安全库存数量" placeholder="未设置" value="'+(l?Number(l.min_qty):'')+'">'+
+   '<input id="unit-'+id+'" aria-label="'+esc(it.name)+' 安全库存单位" maxlength="25" value="'+esc(l?l.unit:(it.unit||'CS'))+'">'+
+   '<button class="primary" onclick="saveLevel('+id+')">保存</button></div>';
+ }).join('')||'<div class="empty">没有匹配商品</div>';
+}
+async function saveLevel(itemId){
+ if(saving)return;
+ const qty=$('qty-'+itemId).value.trim(),u=$('unit-'+itemId).value.trim();
+ if(qty!==''&&(!Number.isFinite(Number(qty))||Number(qty)<0||Number(qty)>999999))return toast('安全库存必须是非负数');
+ if(qty!==''&&!u)return toast('请输入单位');
+ saving=true;
+ try{await api('threshold',{itemId,minQty:qty===''?null:Number(qty),unit:u});state=await api('state');render();toast('安全库存已保存');}
+ catch(e){toast('保存失败：'+e.message)}
+ finally{saving=false}
+}
+async function reviewItem(itemId,checked){
+ if(saving||!state||!state.complete)return;
+ saving=true;
+ try{await api('review',{itemId,batchId:state.batch.id,status:checked?'checked':'pending'});state=await api('state');render();toast(checked?'已标记人工核实':'已恢复待核实');}
+ catch(e){toast(e.message)}
+ finally{saving=false}
+}
+if(pin)refresh(true);else showLogin();
+</script></body></html>
