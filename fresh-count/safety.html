@@ -39,17 +39,17 @@ input[type=number]{width:100%}.small{font-size:12px}.hint{border-radius:11px;bac
 <div id="workspace" hidden><div class="layout"><aside class="panel left">
 <h2>⚠️ 盘点后待人工核实</h2><div class="sub" id="cycle"></div>
 <div class="pills" id="stats"></div><div id="warnings" class="loading">读取盘点数据中...</div>
-</aside><section class="panel"><h2>每件商品的安全库存设置</h2>
-<div class="hint">安全库存按商品独立保存；只有完成整轮盘点后，才会比较三组等级／批次的数量。不同单位不会混合计算；发现单位不一致时，标记为人工核实。这里的核实不等于自动采购。</div>
+</aside><section class="panel"><h2>按星期自动计算安全库存</h2>
+<div class="hint">根据联合出单表最近约 12 周的历史销量，分别计算周一至周日平均出货量。按盘点日期后续 2 或 3 天的预计需求，向上取整作为建议最低库存。人工覆盖优先；只比较相同单位，数量或规格不能确认的商品不自动换算，也不会自动下采购单。</div><div class="pills" style="align-items:center"><span class="sub">覆盖天数：</span><button id="days2" onclick="chooseDays(2)">未来 2 天</button><button id="days3" onclick="chooseDays(3)">未来 3 天</button></div><div class="sub" id="modelNote" style="margin:4px 0 9px"></div>
 <div class="pills"><span class="pill" id="setCount">已设置 0 项</span><span class="pill" id="itemCount">商品 0 项</span></div>
 <div class="toolbar"><input type="search" id="find" placeholder="搜索英文、中文、品牌、规格" oninput="renderRows()"><button onclick="refresh()" title="重新读取最新盘点数据">刷新盘点</button></div>
 <div class="listheading">商品名称 / 目前库存 ｜ 安全库存数量 ｜ 单位 ｜ 保存</div><div id="rows"></div>
-<div class="sub" style="padding-top:12px">未设置安全库存的商品不触发低库存提醒。清空安全库存数量再保存，即可取消该商品的阈值。</div>
+<div class="sub" style="padding-top:12px">自动计算的建议值会直接参与预警。需要特殊标准时可输入数字，点击「手动覆盖」；清空后保存可恢复自动计算。名称或单位未能确认的商品不强行匹配。</div>
 </section></div></div></main><div id="toast"></div>
 <script>
 'use strict';
 const ENDPOINT='https://oiytsycjzshksuoyjqxd.supabase.co/functions/v1/jft-fresh-safety';
-let state=null,pin=sessionStorage.getItem('jft_fresh_pin')||'',saving=false;
+let state=null,pin=sessionStorage.getItem('jft_fresh_pin')||'',saving=false,forecastDays=Number(localStorage.getItem('jft_fresh_forecast_days'))===2?2:3;
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=x=>Number(x).toLocaleString('en-CA',{maximumFractionDigits:3});
@@ -70,12 +70,13 @@ function toast(s){const d=$('toast');d.textContent=s;d.style.display='block';cle
 async function api(action,body){
  const options={method:body?'POST':'GET',headers:{'X-JFT-Pin':pin}};
  if(body){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
- const r=await fetch(ENDPOINT+'?action='+encodeURIComponent(action),options);
+ const r=await fetch(ENDPOINT+'?action='+encodeURIComponent(action)+(action==='state'?'&days='+forecastDays:''),options);
  const data=await r.json().catch(()=>({}));
  if(!r.ok)throw Error(data.error||'服务器返回错误 '+r.status);
  return data;
 }
 function showLogin(){$('login').hidden=false;$('workspace').hidden=true}
+function chooseDays(days){forecastDays=days===2?2:3;localStorage.setItem('jft_fresh_forecast_days',String(forecastDays));refresh()}
 async function signIn(){pin=$('pin').value.trim();if(!pin)return toast('请输入仓库口令');await refresh(true)}
 async function refresh(loginAttempt=false){
  try{
@@ -119,7 +120,9 @@ function render(){
  if(!state)return;
  const rows=inventory(),alerts=state.complete?rows.filter(x=>x.alert):[],pending=alerts.filter(x=>!x.checked),checks=alerts.filter(x=>x.checked);
  $('cycle').textContent=state.batch?'盘点日期 '+state.batch.count_date+' · '+state.batch.rep+' · '+state.counts.length+'/'+state.items.length+' 项':'还没有盘点记录';
- $('setCount').textContent='已设置 '+state.thresholds.length+' 项';$('itemCount').textContent='商品 '+state.items.length+' 项';
+ $('setCount').textContent='自动 '+(state.auto_count||0)+' 项 · 人工 '+(state.manual_thresholds||[]).length+' 项';$('itemCount').textContent='商品 '+state.items.length+' 项';
+ $('days2').classList.toggle('primary',forecastDays===2);$('days3').classList.toggle('primary',forecastDays===3);
+ $('modelNote').textContent='历史销量：'+(state.source_start||'暂无')+' 至 '+(state.source_end||'暂无')+'；'+(state.auto_stale?'历史数据过期，自动建议已暂停，请先更新销量':'星期别样本各 11–12 天 · 按本轮盘点次日起算');
  $('stats').innerHTML='<span class="pill">完成 '+state.counts.length+'/'+state.items.length+'</span>'+
   '<span class="pill warnpill">待核实 '+pending.length+'</span><span class="pill">已核实 '+checks.length+'</span>';
  if(!state.batch||!state.complete){
@@ -145,12 +148,12 @@ function renderRows(){
  const rows=inventory().filter(x=>(x.item.name+' '+x.item.pack+' '+x.item.unit).toLowerCase().includes(q));
  $('rows').innerHTML=rows.map(x=>{
   const it=x.item,id=Number(it.id),l=x.level;
-  const status=!state.complete?'本轮未完成':!l?'未设置':x.sum.invalid?'⚠ 单位待核实':x.low?'⚠ 低于安全库存':x.sum.value+' '+esc(l.unit)+' · 库存正常';
+  const status=!state.complete?'本轮未完成':!l?'缺少可比销量或标准':x.sum.invalid?'⚠ 单位待核实':x.low?'⚠ 低于安全库存':x.sum.value+' '+esc(l.unit)+' · 库存正常';
   return '<div class="row" id="item-'+id+'">'+
-   '<div><div class="name">'+esc(it.name)+'</div><div class="detail">'+esc(it.pack||'')+' · '+esc(it.unit||'')+'</div><div class="status '+(x.low?'bad':x.sum.invalid?'bad':'grey')+'">'+status+'</div></div>'+
+   '<div><div class="name">'+esc(it.name)+'</div><div class="detail">'+esc(it.pack||'')+' · '+esc(it.unit||'')+'</div><div class="status '+(x.low?'bad':x.sum.invalid?'bad':'grey')+'">'+status+'</div><div class="sub">'+(l?(l.auto?'自动预计 '+num(l.forecast_qty)+' '+esc(l.unit)+' / '+l.forecast_days+'天，最低 '+num(l.min_qty)+' '+esc(l.unit):'人工覆盖最低 '+num(l.min_qty)+' '+esc(l.unit)):'等待匹配历史销售及单位')+'</div></div>'+
    '<input id="qty-'+id+'" type="number" min="0" max="999999" step="0.001" inputmode="decimal" aria-label="'+esc(it.name)+' 安全库存数量" placeholder="未设置" value="'+(l?Number(l.min_qty):'')+'">'+
    '<input id="unit-'+id+'" aria-label="'+esc(it.name)+' 安全库存单位" maxlength="25" value="'+esc(l?l.unit:(it.unit||'CS'))+'">'+
-   '<button class="primary" onclick="saveLevel('+id+')">保存</button></div>';
+   '<button class="primary" onclick="saveLevel('+id+')">'+(l&&l.auto?'手动覆盖':'保存')+'</button></div>';
  }).join('')||'<div class="empty">没有匹配商品</div>';
 }
 async function saveLevel(itemId){
