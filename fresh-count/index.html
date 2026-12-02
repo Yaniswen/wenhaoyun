@@ -6,7 +6,9 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head><body><div class="top"><div class="topin"><div class="brand">JFT <span>Food Distribution</span> <span class="tiny muted">· Fresh Count</span></div><div class="right"><span id="headerInfo" class="tiny muted">独立盘点 · 不写回联合出单表</span><button id="changePinBtn" class="outline hidden" style="padding:7px 11px" onclick="changePin()">修改口令</button><button id="logout" class="outline hidden" style="padding:7px 11px" onclick="logout()">退出</button></div></div></div>
 <div id="login" class="page"><div class="panel login"><h2>🥬 蔬菜库存盘点</h2><p class="muted small">逐项盘点 · 拍照留档 · Excel / 12项每页 PDF</p><label>仓库访问口令</label><input id="pin" type="password" placeholder="输入仓库口令" autocomplete="off"><button class="primary" style="width:100%;margin-top:12px" onclick="login()">进入盘点系统</button><div id="loginError" class="alert hidden" style="margin-top:12px"></div></div></div>
-<div id="app" class="page hidden"><div class="panel" style="margin-bottom:14px"><div class="headrow"><div><b id="sessionTitle">当前盘点</b><div class="muted tiny" id="sessionSub"></div></div><div class="right"><select id="batchHistory" class="hist" onchange="chooseHistory(this.value)"></select><button class="outline" onclick="reloadState()">刷新</button><button class="outline" onclick="startBatch(true)">新一轮</button></div></div><div id="startPanel" class="hidden" style="margin-top:12px"><label>盘点人 Rep</label><input id="rep" placeholder="例如：Hu"><button class="primary" style="margin-top:9px;width:100%" onclick="startBatch(false)">开始第一轮盘点</button></div><div id="stats" class="counter"></div><div class="bar"><div id="progress" style="width:0"></div></div><div class="actions" style="margin-top:12px"><button class="primary" onclick="exportPDF()">📷 汇总＋照片 PDF</button><button class="outline" onclick="exportTablePDF()">📄 仅表格 PDF</button><button class="outline" onclick="exportExcel()">📊 导出 Excel</button></div></div><div class="layout"><div class="panel"><div class="headrow"><b>商品清单</b><span class="muted tiny" id="itemTotal"></span></div><input id="search" placeholder="🔎 模糊搜索名称、品牌、中文、规格" style="margin-top:11px" oninput="renderList()"><div class="right" style="margin-top:8px"><button class="outline small" style="padding:8px" onclick="filterBy('all')">全部</button><button class="outline small" style="padding:8px" onclick="filterBy('todo')">未盘</button><button class="outline small" style="padding:8px" onclick="filterBy('done')">已盘</button></div><div class="list" id="itemList"></div></div><div class="panel" id="editor"><div class="muted">请选择商品开始盘点。</div></div></div><div class="tiny muted" style="margin:15px 3px">照片仅保存在私有空间。未盘商品导出为 0，但在盘点明细中明确标记「未盘」，与确认无货区分。</div></div>
+<div id="app" class="page hidden"><div class="panel" style="margin-bottom:14px"><div class="headrow"><div><b id="sessionTitle">当前盘点</b><div class="muted tiny" id="sessionSub"></div></div><div class="right"><select id="batchHistory" class="hist" onchange="chooseHistory(this.value)"></select><button class="outline" onclick="reloadState()">刷新</button><button class="outline" onclick="startBatch(true)">新一轮</button></div></div><div id="startPanel" class="hidden" style="margin-top:12px"><label>盘点人 Rep</label><input id="rep" placeholder="例如：Hu"><button class="primary" style="margin-top:9px;width:100%" onclick="startBatch(false)">开始第一轮盘点</button></div><div id="stats" class="counter"></div><div class="bar"><div id="progress" style="width:0"></div></div><div class="actions" style="margin-top:12px"><button class="primary" onclick="exportPDF()">📷 汇总＋照片 PDF</button><button class="outline" onclick="exportTablePDF()">📄 仅表格 PDF</button><button class="outline" onclick="exportExcel()">📊 导出 Excel</button></div></div><div class="layout"><div class="panel"><div class="headrow"><b>商品清单</b><span class="muted tiny" id="itemTotal"></span></div>
+<div id="safetyPreview" class="hint" style="margin-top:10px;background:#f0f6f0;font-size:12px"><a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">盘点完成后自动显示待人工核实的商品</div></div>
+<input id="search" placeholder="🔎 模糊搜索名称、品牌、中文、规格" style="margin-top:11px" oninput="renderList()"><div class="right" style="margin-top:8px"><button class="outline small" style="padding:8px" onclick="filterBy('all')">全部</button><button class="outline small" style="padding:8px" onclick="filterBy('todo')">未盘</button><button class="outline small" style="padding:8px" onclick="filterBy('done')">已盘</button></div><div class="list" id="itemList"></div></div><div class="panel" id="editor"><div class="muted">请选择商品开始盘点。</div></div></div><div class="tiny muted" style="margin:15px 3px">照片仅保存在私有空间。未盘商品导出为 0，但在盘点明细中明确标记「未盘」，与确认无货区分。</div></div>
 <div id="toast" class="msg hidden"></div><input id="camera" type="file" accept="image/*" capture="environment" class="hidden" onchange="pickedPhoto(this)"><input id="gallery" type="file" accept="image/*" multiple class="hidden" onchange="pickedPhoto(this)">
 <script>
 'use strict';
@@ -37,6 +39,51 @@ async function reloadState(){try{setBusy(true);await loadState(state&&state.batc
 function getCount(id){return (state.counts||[]).find(c=>Number(c.item_id)===Number(id));}
 function getPhotos(id){return (state.photos||[]).filter(p=>Number(p.item_id)===Number(id));}
 function readOnly(){return !state.batch||state.batch.status!=='active';}
+function safetyUnit(x){
+ var s=String(x||'').toUpperCase().trim().replace(/\s+/g,' ');
+ if(!s||s.includes('/')||s.includes('+'))return null;
+ if(['CS','CASE','CASES','CTN','CARTON','CARTONS','箱'].includes(s))return 'CS';
+ if(['BAG','BAGS','袋'].includes(s))return 'BAG';
+ if(['PACK','PACKS','PK','PKG','包'].includes(s))return 'PACK';
+ if(['PCS','PC','PIECE','PIECES','个'].includes(s))return 'PCS';
+ if(['LB','LBS','POUND','POUNDS'].includes(s))return 'LB';
+ if(['KG','KGS','KILOGRAM','KILOGRAMS'].includes(s))return 'KG';
+ return s;
+}
+async function loadSafetyPreview(){
+ var box=$('safetyPreview'),batch=state&&state.batch;
+ if(!box)return;
+ if(!batch||state.counts.length!==state.items.length){
+  box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">完成整轮盘点后才显示低库存清单；也可提前设置标准</div>';return;
+ }
+ box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">正在计算低库存...</div>';
+ try{
+  var r=await fetch('https://oiytsycjzshksuoyjqxd.supabase.co/functions/v1/jft-fresh-safety?action=state',{headers:{'X-JFT-Pin':cred}});
+  if(!r.ok)throw Error('无法读取安全库存');
+  var data=await r.json();
+  if(!data.complete||!data.batch||data.batch.id!==batch.id)return;
+  var cs=new Map(data.counts.map(x=>[Number(x.item_id),x]));
+  var ls=new Map(data.thresholds.map(x=>[Number(x.item_id),x]));
+  var rev=new Map(data.reviews.map(x=>[Number(x.item_id),x]));
+  var alerts=[];
+  for(var it of data.items){
+    var t=ls.get(Number(it.id)),ct=cs.get(Number(it.id));if(!t||!ct)continue;
+    var want=safetyUnit(t.unit),sum=0,bad=!want;
+    if(!ct.zero)for(var k=1;k<=3;k++){
+      var q=Number(ct['qty'+k]||0);if(q<=0)continue;
+      if(!safetyUnit(ct['unit'+k]||it.unit)||safetyUnit(ct['unit'+k]||it.unit)!==want)bad=true;
+      else sum+=q;
+    }
+    if(bad||sum<Number(t.min_qty)){
+      var ck=rev.get(Number(it.id));
+      if(!ck||new Date(ck.reviewed_at)<new Date(ct.updated_at||0)||new Date(ck.reviewed_at)<new Date(t.updated_at||0))alerts.push(it.name);
+    }
+  }
+  if(!box.isConnected||!state||state.batch?.id!==batch.id)return;
+  box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 · 待核实 '+alerts.length+' 项 →</a>'+
+    '<div class="muted tiny">'+(alerts.length?alerts.slice(0,4).map(x=>esc(x)).join('、')+(alerts.length>4?' 等':''):'当前已设置阈值的商品暂无待核实提醒')+'</div>';
+ }catch(e){box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">可进入独立页面查看和设置安全库存</div>';}
+}
 function render(){
  var b=state.batch,done=state.counts.length,total=state.items.length,z=state.counts.filter(c=>c.zero).length,p=state.photos.length;
  $('sessionTitle').textContent=b?'盘点：'+b.count_date:'尚未开始盘点';
@@ -48,6 +95,7 @@ function render(){
  var hs=state.history||[],val=b?b.id:'';
  $('batchHistory').innerHTML='<option value="">当前进行中 / 最新</option>'+hs.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===val?'selected':'')+'>'+esc(x.count_date+' '+x.rep+' '+(x.status==='active'?'●进行中':'✓历史'))+'</option>').join('');
  renderList();
+ loadSafetyPreview();
  if(b){if(!state.items.some(x=>Number(x.id)===Number(current)))current=(state.items.find(x=>!getCount(x.id))||state.items[0]||{}).id;showItem(current);}
  else{$('editor').innerHTML='<h3>开始盘点</h3><p>点击上方「开始第一轮盘点」，填写 Rep，再选择商品。</p>';}
 }
