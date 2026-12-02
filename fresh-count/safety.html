@@ -122,7 +122,7 @@ function render(){
  $('cycle').textContent=state.batch?'盘点日期 '+state.batch.count_date+' · '+state.batch.rep+' · '+state.counts.length+'/'+state.items.length+' 项':'还没有盘点记录';
  $('setCount').textContent='自动 '+(state.auto_count||0)+' 项 · 人工 '+(state.manual_thresholds||[]).length+' 项';$('itemCount').textContent='商品 '+state.items.length+' 项';
  $('days2').classList.toggle('primary',forecastDays===2);$('days3').classList.toggle('primary',forecastDays===3);
- $('modelNote').textContent='历史销量：'+(state.source_start||'暂无')+' 至 '+(state.source_end||'暂无')+'；'+(state.auto_stale?'历史数据过期，自动建议已暂停，请先更新销量':'星期别样本各 11–12 天 · 按本轮盘点次日起算');
+ $('modelNote').textContent='历史销量：'+(state.source_start||'暂无')+' 至 '+(state.source_end||'暂无')+'；'+(state.auto_stale?'历史数据已超过7天未更新，建议复核并补入最新销售':'星期别样本各 11–12 天 · 按本轮盘点次日起算');
  $('stats').innerHTML='<span class="pill">完成 '+state.counts.length+'/'+state.items.length+'</span>'+
   '<span class="pill warnpill">待核实 '+pending.length+'</span><span class="pill">已核实 '+checks.length+'</span>';
  if(!state.batch||!state.complete){
