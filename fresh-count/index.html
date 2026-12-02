@@ -81,7 +81,7 @@ async function loadSafetyPreview(){
   }
   if(!box.isConnected||!state||state.batch?.id!==batch.id)return;
   box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 · 待核实 '+alerts.length+' 项 →</a>'+
-    '<div class="muted tiny">'+(alerts.length?alerts.slice(0,4).map(x=>esc(x)).join('、')+(alerts.length>4?' 等':''):'当前已设置阈值的商品暂无待核实提醒')+'</div>';
+    '<div class="muted tiny">'+(!data.thresholds.length?'尚未设置安全库存标准，请进入独立页面设置':alerts.length?alerts.slice(0,4).map(x=>esc(x)).join('、')+(alerts.length>4?' 等':''):'已设置标准的商品暂时无需核实')+'</div>';
  }catch(e){box.innerHTML='<a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">可进入独立页面查看和设置安全库存</div>';}
 }
 function render(){
