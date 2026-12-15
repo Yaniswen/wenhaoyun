@@ -8,7 +8,7 @@
 <div id="login" class="page"><div class="panel login"><h2>🥬 蔬菜库存盘点</h2><p class="muted small">逐项盘点 · 拍照留档 · Excel / 12项每页 PDF</p><label>仓库访问口令</label><input id="pin" type="password" placeholder="输入仓库口令" autocomplete="off"><button class="primary" style="width:100%;margin-top:12px" onclick="login()">进入盘点系统</button><div id="loginError" class="alert hidden" style="margin-top:12px"></div></div></div>
 <div id="app" class="page hidden"><div class="panel" style="margin-bottom:14px"><div class="headrow"><div><b id="sessionTitle">当前盘点</b><div class="muted tiny" id="sessionSub"></div></div><div class="right"><select id="batchHistory" class="hist" onchange="chooseHistory(this.value)"></select><button class="outline" onclick="reloadState()">刷新</button><button class="outline" onclick="startBatch(true)">新一轮</button></div></div><div id="startPanel" class="hidden" style="margin-top:12px"><label>盘点人 Rep</label><input id="rep" placeholder="例如：Hu"><button class="primary" style="margin-top:9px;width:100%" onclick="startBatch(false)">开始第一轮盘点</button></div><div id="stats" class="counter"></div><div class="bar"><div id="progress" style="width:0"></div></div><div class="actions" style="margin-top:12px"><button class="primary" onclick="exportPDF()">📷 汇总＋照片 PDF</button><button class="outline" onclick="exportTablePDF()">📄 仅表格 PDF</button><button class="outline" onclick="exportExcel()">📊 导出 Excel</button></div></div><div class="layout"><div class="panel"><div class="headrow"><b>商品清单</b><span class="muted tiny" id="itemTotal"></span></div>
 <div id="safetyPreview" class="hint" style="margin-top:10px;background:#f0f6f0;font-size:12px"><a href="./safety.html">⚠ 安全库存预警 →</a><div class="muted tiny">盘点完成后自动显示待人工核实的商品</div></div>
-<input id="search" placeholder="🔎 模糊搜索名称、品牌、中文、规格" style="margin-top:11px" oninput="renderList()"><div class="right" style="margin-top:8px"><button class="outline small" style="padding:8px" onclick="filterBy('all')">全部</button><button class="outline small" style="padding:8px" onclick="filterBy('todo')">未盘</button><button class="outline small" style="padding:8px" onclick="filterBy('done')">已盘</button></div><div class="list" id="itemList"></div></div><div class="panel" id="editor"><div class="muted">请选择商品开始盘点。</div></div></div><div class="tiny muted" style="margin:15px 3px">照片仅保存在私有空间。未盘商品导出为 0，但在盘点明细中明确标记「未盘」，与确认无货区分。</div></div>
+<input id="search" placeholder="🔎 模糊搜索名称、品牌、中文、规格" style="margin-top:11px" oninput="renderList()"><div class="right" style="margin-top:8px"><button class="outline small" style="padding:8px" onclick="filterBy('all')">全部</button><button class="outline small" style="padding:8px" onclick="filterBy('todo')">未盘</button><button class="outline small" style="padding:8px" onclick="filterBy('done')">已盘</button></div><div class="list" id="itemList"></div><details id="reservePanel" class="hidden" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><summary style="cursor:pointer;font-weight:750;color:var(--deep)" id="reserveTitle">备用商品</summary><div class="muted tiny" style="margin:7px 0">有新货到达时，启用对应商品即可恢复每日盘点。合并的重复编号不在此列。</div><div id="reserveRows" style="max-height:280px;overflow:auto"></div></details></div><div class="panel" id="editor"><div class="muted">请选择商品开始盘点。</div></div></div><div class="tiny muted" style="margin:15px 3px">照片仅保存在私有空间。未盘商品导出为 0，但在盘点明细中明确标记「未盘」，与确认无货区分。</div></div>
 <div id="toast" class="msg hidden"></div><input id="camera" type="file" accept="image/*" capture="environment" class="hidden" onchange="pickedPhoto(this)"><input id="gallery" type="file" accept="image/*" multiple class="hidden" onchange="pickedPhoto(this)">
 <script>
 'use strict';
@@ -95,9 +95,21 @@ function render(){
  var hs=state.history||[],val=b?b.id:'';
  $('batchHistory').innerHTML='<option value="">当前进行中 / 最新</option>'+hs.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===val?'selected':'')+'>'+esc(x.count_date+' '+x.rep+' '+(x.status==='active'?'●进行中':'✓历史'))+'</option>').join('');
  renderList();
+ renderReserve();
  loadSafetyPreview();
  if(b){if(!state.items.some(x=>Number(x.id)===Number(current)))current=(state.items.find(x=>!getCount(x.id))||state.items[0]||{}).id;showItem(current);}
  else{$('editor').innerHTML='<h3>开始盘点</h3><p>点击上方「开始第一轮盘点」，填写 Rep，再选择商品。</p>';}
+}
+function renderReserve(){
+ var rows=state.reserve||[],panel=$('reservePanel');
+ panel.classList.toggle('hidden',readOnly()||!rows.length);
+ $('reserveTitle').textContent='备用商品（'+rows.length+'项）';
+ $('reserveRows').innerHTML=rows.map(it=>'<div class="flex" style="padding:8px 0;border-bottom:1px solid var(--line)"><div><b class="small">'+esc(it.name)+'</b><div class="tiny muted">'+esc(it.pack||'')+' · '+esc(it.unit||'')+'</div></div><button class="outline small" style="padding:7px 9px;white-space:nowrap" onclick="activateReserve('+Number(it.id)+')">重新启用</button></div>').join('');
+}
+async function activateReserve(id){
+ if(busy||readOnly())return;
+ if(!confirm('确认将此商品恢复到每日盘点？本轮清单也会增加一项。请先保存当前商品的未保存内容。'))return;
+ try{setBusy(true);state=await api('reactivate',{itemId:id});current=id;render();notify('已恢复每日盘点');}catch(e){notify(e.message)}finally{setBusy(false)}
 }
 function norm(s){return String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[\s\-_\/().]/g,'');}
 function distance(a,b){if(Math.abs(a.length-b.length)>3||a.length>25||b.length>25)return 99;var v=Array.from({length:b.length+1},(_,i)=>i);for(var i=1;i<=a.length;i++){var prev=v[0];v[0]=i;for(var j=1;j<=b.length;j++){var t=v[j];v[j]=Math.min(v[j]+1,v[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=t;}}return v[b.length];}
